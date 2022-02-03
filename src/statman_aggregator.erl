@@ -56,7 +56,7 @@ init([]) ->
 
 handle_call({get_window, Size, MergeNodes}, From, #state{metrics = Metrics} = State) ->
     PurgedMetrics = dict:map(fun (_, {Type, Samples}) ->
-                                     {Type, purge(Samples)}
+                                     {Type, purge(Samples, Size)}
                              end, Metrics),
 
     spawn(fun() -> do_reply(From, PurgedMetrics, Size, MergeNodes) end),
@@ -123,8 +123,8 @@ window(1, [{_, Sample} | _]) ->
 window(Size, Samples) ->
     element(2, lists:unzip(samples_after(now_to_seconds() - Size, Samples))).
 
-purge(Samples) ->
-    samples_after(now_to_seconds() - 300, Samples).
+purge(Samples, Size) ->
+    samples_after(now_to_seconds() - Size, Samples).
 
 
 samples_after(Threshold, Samples) ->
