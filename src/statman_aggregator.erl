@@ -71,7 +71,20 @@ handle_call(get_keys, _From, State) ->
 
 
 handle_cast({statman_update, NewSamples}, #state{metrics = Metrics} = State) ->
-    NewMetrics = lists:foldl(fun insert/2, Metrics, NewSamples),
+    Timestamp = now_to_seconds(),
+    NewMetrics = lists:foldl(fun (Metric, Acc) ->
+                                Type = type(Metric),
+                                Sample = {Timestamp, value(Metric)},
+                                dict:update(nodekey(Metric),
+                                        %% FIXME: this breaks if you have the same key for different types of metrics
+                                        fun ({_Type, Samples}) ->
+                                                {Type, [Sample | Samples]}
+                                        end,
+                                        {Type, [Sample]},
+                                        Acc)
+                            end,
+                            Metrics,
+                            NewSamples),
     {noreply, State#state{metrics = NewMetrics}}.
 
 handle_info(_, State) ->
@@ -101,15 +114,6 @@ do_reply(Client, Metrics, Size, MergeNodes) ->
             end,
     gen_server:reply(Client, {ok, Reply}).
 
-
-insert(Metric, Metrics) ->
-    dict:update(nodekey(Metric),
-                %% FIXME: this breaks if you have the same key for different types of metrics
-                fun ({_Type, Samples}) ->
-                        {type(Metric), [{now_to_seconds(), value(Metric)} | Samples]}
-                end,
-                {type(Metric), [{now_to_seconds(), value(Metric)}]},
-                Metrics).
 
 window(_, []) ->
     [];
@@ -312,7 +316,7 @@ merged_window() ->
                   {nodekey(sample_histogram('a@knutin')), histogram},
                   {nodekey(sample_counter('b@knutin')), counter},
                   {nodekey(sample_histogram('b@knutin')), histogram}
-                 ], lists:sort(element(2, get_keys()))),
+                 ], lists:sort(element(2, ?MODULE:get_keys()))),
 
     {ok, Aggregated} = get_merged_window(60),
 
