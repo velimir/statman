@@ -22,10 +22,7 @@
 -endif.
 
 -record(state, {
-          subscribers = [],
-          last_sample = [],
           metrics = dict:new()
-
          }).
 
 %%%===================================================================
@@ -55,14 +52,7 @@ get_keys() ->
 %%%===================================================================
 
 init([]) ->
-    timer:send_interval(10000, push),
     {ok, #state{metrics = dict:new()}}.
-
-handle_call({add_subscriber, Ref}, _From, #state{subscribers = Sub} = State) ->
-    {reply, ok, State#state{subscribers = [Ref | Sub]}};
-handle_call({remove_subscriber, Ref}, _From, #state{subscribers = Sub} = State) ->
-    {reply, ok, State#state{subscribers = lists:delete(Ref, Sub)}};
-
 
 handle_call({get_window, Size, MergeNodes}, From, #state{metrics = Metrics} = State) ->
     PurgedMetrics = dict:map(fun (_, {Type, Samples}) ->
