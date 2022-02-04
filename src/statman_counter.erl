@@ -38,6 +38,8 @@ decr(Key, Incr) -> incr(Key, -Incr).
 counters() ->
     ets:select(?TABLE, [{ {'$1', '$2'}, [], ['$1'] }]).
 
+reset(Key, 0) ->
+    ok;
 reset(Key, Value) ->
     decr(Key, Value).
 
