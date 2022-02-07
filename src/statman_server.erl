@@ -96,11 +96,13 @@ code_change(_OldVsn, State, _Extra) ->
 %%%===================================================================
 
 counters(Window) ->
-    lists:map(fun ({K, V}) ->
-                      statman_counter:reset(K, V),
-                      [{key, K}, {node, node()}, {type, counter},
-                       {value, V}, {window, Window}]
-              end, statman_counter:get_all()).
+    %% Send non zero counters only
+    lists:filtermap(fun ({_K, 0}) ->
+                            false;
+                        ({K, V}) ->
+                            statman_counter:reset(K, V),
+                            {true, [{key, K}, {node, node()}, {type, counter}, {value, V}, {window, Window}]}
+                    end, statman_counter:get_all()).
 
 histograms(Window) ->
     lists:map(fun (Key) ->
