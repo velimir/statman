@@ -105,12 +105,11 @@ counters(Window) ->
                     end, statman_counter:get_all()).
 
 histograms(Window) ->
-    lists:map(fun (Key) ->
-                      Data = statman_histogram:get_data(Key),
+    lists:map(fun ({Key, Data}) ->
                       statman_histogram:reset(Key, Data),
                       [{key, Key}, {node, node()}, {type, histogram},
                        {value, Data}, {window, Window}]
-              end, statman_histogram:keys()).
+              end, statman_histogram:get_all_data()).
 
 gauges(Window) ->
     statman_gauge:expire(),
