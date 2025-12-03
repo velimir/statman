@@ -13,6 +13,7 @@
          clear/1,
          keys/0,
          get_data/1,
+         get_all_data/0,
          summary/1,
          reset/2,
          gc/0]).
@@ -28,7 +29,7 @@
 %%
 
 init() ->
-    ets:new(?TABLE, [named_table, public, set, {write_concurrency, true}]),
+    ets:new(?TABLE, [named_table, public, ordered_set, {write_concurrency, true}]),
     ok.
 
 record_time_diff(UserKey, StartTimeStamp) ->
@@ -76,8 +77,33 @@ clear(UserKey) ->
 %% suitable for passing to summary/1 and reset/2
 get_data(UserKey) ->
     Query = [{{{UserKey, '$1'}, '$2'}, [{'>', '$2', 0}], [{{'$1', '$2'}}]}],
-    lists:sort(
-      ets:select(?TABLE, Query)).
+    %% ordered_set returns data sorted by {UserKey, Bin}, no sort needed
+    ets:select(?TABLE, Query).
+
+%% @doc: Returns all histogram data grouped by key.
+%% Uses bulk select + boundary detection. Preserves empty keys.
+%% Returns [{Key, Data}] where Data is [{Bin, Count}] with zeros filtered.
+get_all_data() ->
+    Query = [{{{'$1', '$2'}, '$3'}, [], [{{'$1', '$2', '$3'}}]}],
+    group_and_filter(ets:select(?TABLE, Query)).
+
+group_and_filter([]) ->
+    [];
+group_and_filter([{Key, Bin, Count} | Rest]) when Count > 0 ->
+    group_and_filter(Rest, Key, [{Bin, Count}]);
+group_and_filter([{Key, _Bin, 0} | Rest]) ->
+    group_and_filter(Rest, Key, []).
+
+group_and_filter([], CurrentKey, CurrentData) ->
+    [{CurrentKey, lists:reverse(CurrentData)}];
+group_and_filter([{Key, Bin, Count} | Rest], Key, CurrentData) when Count > 0 ->
+    group_and_filter(Rest, Key, [{Bin, Count} | CurrentData]);
+group_and_filter([{Key, _Bin, 0} | Rest], Key, CurrentData) ->
+    group_and_filter(Rest, Key, CurrentData);
+group_and_filter([{NewKey, Bin, Count} | Rest], OldKey, CurrentData) when Count > 0 ->
+    [{OldKey, lists:reverse(CurrentData)} | group_and_filter(Rest, NewKey, [{Bin, Count}])];
+group_and_filter([{NewKey, _Bin, 0} | Rest], OldKey, CurrentData) ->
+    [{OldKey, lists:reverse(CurrentData)} | group_and_filter(Rest, NewKey, [])].
 
 
 %% @doc: Returns summary statistics from the raw data
@@ -191,7 +217,11 @@ histogram_test_() ->
       ?_test(test_gc()),
       ?_test(test_keys()),
       ?_test(test_binning()),
-      ?_test(test_run())
+      ?_test(test_run()),
+      ?_test(test_get_all_data_empty()),
+      ?_test(test_get_all_data_single_key()),
+      ?_test(test_get_all_data_multiple_keys()),
+      ?_test(test_get_all_data_zero_filtering())
      ]
     }.
 
@@ -334,5 +364,44 @@ test_run() ->
 
     2 = run(bar, fun (A, B) -> A + B end, [1, 1]),
     ?assertEqual([bar, foo], keys()).
+
+test_get_all_data_empty() ->
+    ?assertEqual([], get_all_data()).
+
+test_get_all_data_single_key() ->
+    %% Multiple bins, multiple counts per bin
+    record_value(key1, 10),
+    record_value(key1, 10),
+    record_value(key1, 20),
+    record_value(key1, 30),
+    record_value(key1, 30),
+    record_value(key1, 30),
+    ?assertEqual([{key1, [{10, 2}, {20, 1}, {30, 3}]}], get_all_data()).
+
+test_get_all_data_multiple_keys() ->
+    %% Multiple keys, each with multiple bins and counts
+    record_value(key1, 10),
+    record_value(key1, 20),
+    record_value(key1, 20),
+    record_value(key2, 30),
+    record_value(key2, 40),
+    record_value(key2, 40),
+    record_value(key2, 40),
+    record_value(key3, 50),
+    ?assertEqual([{key1, [{10, 1}, {20, 2}]},
+                  {key2, [{30, 1}, {40, 3}]},
+                  {key3, [{50, 1}]}], get_all_data()).
+
+test_get_all_data_zero_filtering() ->
+    %% key1 has multiple bins, key2 has data
+    record_value(key1, 10),
+    record_value(key1, 10),
+    record_value(key1, 20),
+    record_value(key2, 30),
+    record_value(key2, 40),
+    %% Reset key1 - creates zero entries for bins 10 and 20
+    reset(key1, get_data(key1)),
+    ?assertEqual([{key1, []},
+                  {key2, [{30, 1}, {40, 1}]}], get_all_data()).
 
 -endif. %% TEST
