@@ -217,7 +217,11 @@ histogram_test_() ->
       ?_test(test_gc()),
       ?_test(test_keys()),
       ?_test(test_binning()),
-      ?_test(test_run())
+      ?_test(test_run()),
+      ?_test(test_get_all_data_empty()),
+      ?_test(test_get_all_data_single_key()),
+      ?_test(test_get_all_data_multiple_keys()),
+      ?_test(test_get_all_data_zero_filtering())
      ]
     }.
 
@@ -360,5 +364,44 @@ test_run() ->
 
     2 = run(bar, fun (A, B) -> A + B end, [1, 1]),
     ?assertEqual([bar, foo], keys()).
+
+test_get_all_data_empty() ->
+    ?assertEqual([], get_all_data()).
+
+test_get_all_data_single_key() ->
+    %% Multiple bins, multiple counts per bin
+    record_value(key1, 10),
+    record_value(key1, 10),
+    record_value(key1, 20),
+    record_value(key1, 30),
+    record_value(key1, 30),
+    record_value(key1, 30),
+    ?assertEqual([{key1, [{10, 2}, {20, 1}, {30, 3}]}], get_all_data()).
+
+test_get_all_data_multiple_keys() ->
+    %% Multiple keys, each with multiple bins and counts
+    record_value(key1, 10),
+    record_value(key1, 20),
+    record_value(key1, 20),
+    record_value(key2, 30),
+    record_value(key2, 40),
+    record_value(key2, 40),
+    record_value(key2, 40),
+    record_value(key3, 50),
+    ?assertEqual([{key1, [{10, 1}, {20, 2}]},
+                  {key2, [{30, 1}, {40, 3}]},
+                  {key3, [{50, 1}]}], get_all_data()).
+
+test_get_all_data_zero_filtering() ->
+    %% key1 has multiple bins, key2 has data
+    record_value(key1, 10),
+    record_value(key1, 10),
+    record_value(key1, 20),
+    record_value(key2, 30),
+    record_value(key2, 40),
+    %% Reset key1 - creates zero entries for bins 10 and 20
+    reset(key1, get_data(key1)),
+    ?assertEqual([{key1, []},
+                  {key2, [{30, 1}, {40, 1}]}], get_all_data()).
 
 -endif. %% TEST
